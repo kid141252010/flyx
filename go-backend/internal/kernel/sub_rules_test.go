@@ -2,6 +2,7 @@ package kernel
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,10 +59,14 @@ func TestSubscriptionRulesClash(t *testing.T) {
 	if ai := groups["AI 服务"]; len(ai) == 0 || ai[0] != "🇺🇸 美国" {
 		t.Fatalf("AI group: %v", ai)
 	}
-	for name, want := range map[string]string{"Netflix": usGroup, "国外媒体": usGroup, "Google": deGroup, "游戏平台": "节点选择"} {
-		if group := groups[name]; len(group) == 0 || group[0] != want {
-			t.Errorf("%s group: %v, want first %q", name, group, want)
+	wantProxies := []string{"节点选择", "自动选择", "🇭🇰 香港", usGroup, "🇩🇪 德国", "DIRECT"}
+	for _, name := range []string{"Netflix", "国外媒体", "Google"} {
+		if group := groups[name]; !slices.Equal(group, wantProxies) {
+			t.Errorf("%s group: %v, want %v", name, group, wantProxies)
 		}
+	}
+	if games := groups["游戏平台"]; len(games) == 0 || games[0] != "节点选择" {
+		t.Errorf("游戏平台 group: %v, want first %q", games, "节点选择")
 	}
 	if ads := groups["广告拦截"]; len(ads) == 0 || ads[0] != "REJECT" {
 		t.Fatalf("ads group: %v", ads)
@@ -204,9 +209,14 @@ func TestSubscriptionRulesSingbox(t *testing.T) {
 	if _, ok := tags["广告拦截"]; ok {
 		t.Fatal("sing-box has no reject outbound for an ads group")
 	}
-	if tags["AI 服务"][0] != "🇺🇸 美国" || tags["Netflix"][0] != "🇺🇸 美国" || tags["国外媒体"][0] != "🇺🇸 美国" ||
-		tags["Google"][0] != deGroup || tags["游戏平台"][0] != "节点选择" || tags["苹果服务"][0] != "direct" {
+	if tags["AI 服务"][0] != "🇺🇸 美国" || tags["游戏平台"][0] != "节点选择" || tags["苹果服务"][0] != "direct" {
 		t.Fatalf("groups: %v", tags)
+	}
+	wantOutbounds := []string{"节点选择", "自动选择", "🇭🇰 香港", usGroup, "🇩🇪 德国", "direct"}
+	for _, name := range []string{"Netflix", "国外媒体", "Google"} {
+		if outbounds := tags[name]; !slices.Equal(outbounds, wantOutbounds) {
+			t.Errorf("%s outbounds: %v, want %v", name, outbounds, wantOutbounds)
+		}
 	}
 	for tag, members := range tags {
 		for _, m := range members {
@@ -282,15 +292,19 @@ func TestSubscriptionRulesSingbox(t *testing.T) {
 
 func TestRulePolicyGroupRegionPreferences(t *testing.T) {
 	opts := SubOptions{RuleGroups: []string{"ai", "netflix", "media", "google", "games"}}
-	groups := rulePolicyGroups(opts, []string{"🇭🇰 香港", usGroup, deGroup})
+	groups := rulePolicyGroups(opts, []string{"🇩🇪 德国", "🇭🇰 香港", usGroup})
+	wantProxies := []string{"节点选择", "自动选择", "🇩🇪 德国", "🇭🇰 香港", usGroup, "DIRECT"}
 	wantFirst := map[string]string{
-		"AI 服务":   usGroup,
-		"Netflix": usGroup,
-		"国外媒体":    usGroup,
-		"Google":  deGroup,
-		"游戏平台":    "节点选择",
+		"AI 服务": usGroup,
+		"游戏平台":  "节点选择",
 	}
 	for _, group := range groups {
+		switch group.name {
+		case "Netflix", "国外媒体", "Google":
+			if !slices.Equal(group.members, wantProxies) {
+				t.Errorf("%s members = %v, want %v", group.name, group.members, wantProxies)
+			}
+		}
 		if want := wantFirst[group.name]; want != "" && group.members[0] != want {
 			t.Errorf("%s first member = %q, want %q", group.name, group.members[0], want)
 		}
@@ -299,7 +313,7 @@ func TestRulePolicyGroupRegionPreferences(t *testing.T) {
 	for _, group := range fallback {
 		if group.name == "AI 服务" || group.name == "Netflix" || group.name == "国外媒体" || group.name == "Google" {
 			if group.members[0] != "节点选择" {
-				t.Errorf("%s without its preferred region starts with %q", group.name, group.members[0])
+				t.Errorf("%s with only the Hong Kong region starts with %q", group.name, group.members[0])
 			}
 		}
 	}

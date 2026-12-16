@@ -23,7 +23,6 @@ const (
 const (
 	pickProxy  = "proxy"
 	pickUS     = "us"
-	pickDE     = "de"
 	pickDirect = "direct"
 	pickReject = "reject"
 )
@@ -58,13 +57,13 @@ var ruleGroupDefs = []ruleGroupDef{
 		set: ruleSet{sites: []string{"openai", "anthropic", "google-gemini", "category-ai-!cn"}, lists: []string{"OpenAI", "Claude", "Gemini"}}},
 	{key: "youtube", name: "YouTube", pick: pickProxy,
 		set: ruleSet{sites: []string{"youtube"}, lists: []string{"YouTube"}}},
-	{key: "netflix", name: "Netflix", pick: pickUS,
+	{key: "netflix", name: "Netflix", pick: pickProxy,
 		set: ruleSet{sites: []string{"netflix"}, ips: []string{"netflix"}, lists: []string{"Netflix"}}},
-	{key: "media", name: "国外媒体", pick: pickUS,
+	{key: "media", name: "国外媒体", pick: pickProxy,
 		set: ruleSet{sites: []string{"disney", "spotify", "tiktok"}, lists: []string{"Disney", "Spotify", "TikTok"}}},
 	{key: "telegram", name: "Telegram", pick: pickProxy,
 		set: ruleSet{sites: []string{"telegram"}, ips: []string{"telegram"}, lists: []string{"Telegram"}}},
-	{key: "google", name: "Google", pick: pickDE,
+	{key: "google", name: "Google", pick: pickProxy,
 		set: ruleSet{sites: []string{"google"}, ips: []string{"google"}, lists: []string{"Google"}}},
 	// GitHub belongs to Microsoft but is slow or blocked when direct.
 	{key: "microsoft", name: "微软服务", pick: pickDirect,
@@ -161,8 +160,6 @@ func rulePolicyGroups(opts SubOptions, regions []string) []policyGroup {
 			members = append([]string{"DIRECT"}, proxies...)
 		case pickUS:
 			members = append(regionFirst(proxies, usGroup), "DIRECT")
-		case pickDE:
-			members = append(regionFirst(proxies, deGroup), "DIRECT")
 		default:
 			members = append(append([]string{}, proxies...), "DIRECT")
 		}
@@ -175,7 +172,6 @@ func rulePolicyGroups(opts SubOptions, regions []string) []policyGroup {
 
 // usGroup is the US region group's name (see regions).
 const usGroup = "🇺🇸 美国"
-const deGroup = "🇩🇪 德国"
 
 // regionFirst moves the named region group to the front if it exists.
 func regionFirst(names []string, group string) []string {
