@@ -296,7 +296,7 @@ func buildClashTemplate(b TemplateBuilder) string {
 			v = append(v, yamlField{"filter", g.Filter})
 		}
 		if g.Type == "url-test" {
-			v = append(v, yamlField{"url", "https://www.gstatic.com/generate_204"}, yamlField{"interval", 300})
+			v = append(v, yamlField{"url", "https://www.gstatic.com/generate_204"}, yamlField{"interval", 300}, yamlField{"tolerance", 50})
 		}
 		if icon := userGroupIcon(g); icon != "" {
 			v = append(v, yamlField{"icon", icon})
@@ -344,7 +344,11 @@ func buildClashTemplate(b TemplateBuilder) string {
 	rules = append(rules, "MATCH,"+builderFinal(b, targets))
 	return marshalYAML(yamlNode{{"mixed-port", 7890}, {"mode", "rule"}, {"ipv6", true},
 		{"dns", yamlNode{{"enable", true}, {"ipv6", true}, {"enhanced-mode", "fake-ip"}, {"fake-ip-range", "198.18.0.1/16"},
-			{"default-nameserver", []string{"223.5.5.5", "119.29.29.29"}}, {"proxy-server-nameserver", domesticDoH}, {"nameserver", domesticDoH}}},
+			{"fake-ip-range6", "fdfe:dcba:9876::1/64"},
+			{"fake-ip-filter", []string{"+.lan", "+.local", "+.msftconnecttest.com", "+.msftncsi.com", "+.stun.*", "+.pool.ntp.org",
+				"time.*.com", "+.push.apple.com", "+.srv.nintendo.net", "+.xboxlive.com", "+.playstation.net"}},
+			{"default-nameserver", []string{"https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"}},
+			{"proxy-server-nameserver", domesticDoH}, {"direct-nameserver", domesticDoH}, {"nameserver", domesticDoH}}},
 		{"proxies", []interface{}{}}, {"proxy-groups", groups}, {"rule-providers", providers}, {"rules", rules}})
 }
 
@@ -367,7 +371,7 @@ func buildSingboxTemplate(b TemplateBuilder) string {
 			v["filter"] = []interface{}{map[string]interface{}{"action": "include", "keywords": []string{g.Filter}}}
 		}
 		if typ == "urltest" {
-			v["url"], v["interval"] = "https://www.gstatic.com/generate_204", "5m"
+			v["url"], v["interval"], v["tolerance"] = "https://www.gstatic.com/generate_204", "5m", 50
 		}
 		outbounds = append(outbounds, v)
 	}
@@ -455,7 +459,7 @@ func buildSurgeTemplate(b TemplateBuilder) string {
 			line += ", policy-regex-filter=" + g.Filter
 		}
 		if g.Type == "url-test" {
-			line += ", url=https://www.gstatic.com/generate_204, interval=300"
+			line += ", url=https://www.gstatic.com/generate_204, interval=300, tolerance=50"
 		}
 		if icon := userGroupIcon(g); icon != "" {
 			line += ", icon-url=" + icon

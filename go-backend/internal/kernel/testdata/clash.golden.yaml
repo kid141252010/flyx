@@ -1,5 +1,6 @@
 mixed-port: 7890
 allow-lan: false
+ipv6: true
 mode: "rule"
 log-level: "warning"
 proxies:
@@ -94,6 +95,7 @@ proxy-groups:
     type: "url-test"
     url: "https://www.gstatic.com/generate_204"
     interval: 300
+    tolerance: 50
     proxies:
       - "东京 Reality"
       - "SS"

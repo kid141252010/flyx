@@ -72,7 +72,7 @@ func loonConfig(endpoints []Endpoint, opts SubOptions) string {
 	lines = append(lines, "", "[Proxy Group]")
 	for _, g := range clientGroups(names, opts) {
 		if g.auto {
-			lines = append(lines, g.name+" = url-test,"+strings.Join(g.members, ",")+",url = "+testURL+",interval = 600")
+			lines = append(lines, g.name+" = url-test,"+strings.Join(g.members, ",")+",url = "+testURL+",interval = 600,tolerance = 50")
 		} else {
 			lines = append(lines, g.name+" = select,"+strings.Join(g.members, ","))
 		}
@@ -128,7 +128,7 @@ func qxConfig(endpoints []Endpoint, opts SubOptions) string {
 		}
 		if g.auto {
 			lines = append(lines, "url-latency-benchmark = "+g.name+", "+strings.Join(members, ", ")+
-				", check-interval=600, alive-checking=false, tolerance=0")
+				", check-interval=600, alive-checking=false, tolerance=50")
 		} else {
 			lines = append(lines, "static = "+g.name+", "+strings.Join(members, ", "))
 		}
@@ -159,7 +159,7 @@ func shadowrocketConfig(endpoints []Endpoint, opts SubOptions) string {
 	for _, g := range clientGroups(names, opts) {
 		node := yamlNode{{"name", g.name}, {"type", "select"}}
 		if g.auto {
-			node = yamlNode{{"name", g.name}, {"type", "url-test"}, {"url", testURL}, {"interval", 600}}
+			node = yamlNode{{"name", g.name}, {"type", "url-test"}, {"url", testURL}, {"interval", 600}, {"tolerance", 50}}
 		}
 		groups = append(groups, append(node, yamlField{"proxies", g.members}))
 	}
