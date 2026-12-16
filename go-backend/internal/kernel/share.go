@@ -849,7 +849,7 @@ func Subscription(format string, endpoints []Endpoint, opts SubOptions) (string,
 			for _, g := range regionGroups(names) {
 				regionNames = append(regionNames, g.name)
 				regionLines = append(regionLines, g.name+" = url-test, "+strings.Join(g.members, ", ")+
-					", url=http://www.gstatic.com/generate_204, interval=300")
+					", url=http://www.gstatic.com/generate_204, interval=300, tolerance=50")
 			}
 			choices = append(regionNames, names...)
 		}
@@ -934,7 +934,7 @@ func clashProfile(endpoints []Endpoint, withRegions bool, opts SubOptions, stash
 				members[i] = m
 			}
 			regionNodes = append(regionNodes, yamlNode{{"name", g.name}, {"type", "url-test"},
-				{"url", "https://www.gstatic.com/generate_204"}, {"interval", 300}, {"proxies", members}})
+				{"url", "https://www.gstatic.com/generate_204"}, {"interval", 300}, {"tolerance", 50}, {"proxies", members}})
 		}
 		selectList = append(append([]interface{}{"自动选择"}, regionNames...), names...)
 	}
@@ -948,7 +948,7 @@ func clashProfile(endpoints []Endpoint, withRegions bool, opts SubOptions, stash
 	groups := []interface{}{
 		yamlNode{{"name", "节点选择"}, {"type", "select"}, {"proxies", selectList}},
 		yamlNode{{"name", "自动选择"}, {"type", "url-test"}, {"url", "https://www.gstatic.com/generate_204"},
-			{"interval", 300}, {"proxies", autoList}},
+			{"interval", 300}, {"tolerance", 50}, {"proxies", autoList}},
 	}
 	rules := []interface{}{"GEOIP,LAN,DIRECT,no-resolve", "MATCH,节点选择"}
 	var providers yamlNode
@@ -961,6 +961,7 @@ func clashProfile(endpoints []Endpoint, withRegions bool, opts SubOptions, stash
 	profile := yamlNode{
 		{"mixed-port", 7890},
 		{"allow-lan", false},
+		{"ipv6", true},
 		{"mode", "rule"},
 		{"log-level", "warning"},
 	}
@@ -1028,7 +1029,7 @@ func singboxProfile(endpoints []Endpoint, withRegions bool, opts SubOptions) (st
 			regionNames = append(regionNames, g.name)
 			regionList = append(regionList, g.name)
 			regionOutbounds = append(regionOutbounds, map[string]interface{}{"type": "urltest", "tag": g.name,
-				"outbounds": g.members, "url": "https://www.gstatic.com/generate_204", "interval": "5m"})
+				"outbounds": g.members, "url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 50})
 		}
 		selectList = append(append([]interface{}{"自动选择"}, regionNames...), names...)
 	}
@@ -1042,7 +1043,7 @@ func singboxProfile(endpoints []Endpoint, withRegions bool, opts SubOptions) (st
 	groups := []interface{}{
 		map[string]interface{}{"type": "selector", "tag": "节点选择", "outbounds": selectList},
 		map[string]interface{}{"type": "urltest", "tag": "自动选择", "outbounds": autoList,
-			"url": "https://www.gstatic.com/generate_204", "interval": "5m"},
+			"url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 50},
 	}
 	if opts.Rules {
 		for _, g := range rulePolicyGroups(opts, regionList) {

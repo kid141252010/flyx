@@ -17,12 +17,13 @@ func allRuleGroupKeys() []string {
 }
 
 func TestSubscriptionRulesClash(t *testing.T) {
-	eps := namedEndpoints("香港 01", "美国 01", "其他")
+	eps := namedEndpoints("香港 01", "美国 01", "德国 01", "其他")
 	body, _, err := Subscription(FormatClash, eps, SubOptions{Rules: true, RuleGroups: allRuleGroupKeys()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var cfg struct {
+		IPv6   bool `yaml:"ipv6"`
 		Groups []struct {
 			Name    string   `yaml:"name"`
 			Proxies []string `yaml:"proxies"`
@@ -32,8 +33,16 @@ func TestSubscriptionRulesClash(t *testing.T) {
 			URL      string `yaml:"url"`
 			Proxy    string `yaml:"proxy"`
 		} `yaml:"rule-providers"`
-		Rules []string               `yaml:"rules"`
-		DNS   map[string]interface{} `yaml:"dns"`
+		Rules []string `yaml:"rules"`
+		DNS   struct {
+			IPv6              bool     `yaml:"ipv6"`
+			EnhancedMode      string   `yaml:"enhanced-mode"`
+			FakeIPRange6      string   `yaml:"fake-ip-range6"`
+			FakeIPFilter      []string `yaml:"fake-ip-filter"`
+			DefaultNameserver []string `yaml:"default-nameserver"`
+			DirectNameserver  []string `yaml:"direct-nameserver"`
+			RespectRules      bool     `yaml:"respect-rules"`
+		} `yaml:"dns"`
 	}
 	if err := yaml.Unmarshal([]byte(body), &cfg); err != nil {
 		t.Fatalf("%v\n%s", err, body)
@@ -48,6 +57,11 @@ func TestSubscriptionRulesClash(t *testing.T) {
 	}
 	if ai := groups["AI 服务"]; len(ai) == 0 || ai[0] != "🇺🇸 美国" {
 		t.Fatalf("AI group: %v", ai)
+	}
+	for name, want := range map[string]string{"Netflix": usGroup, "国外媒体": usGroup, "Google": deGroup, "游戏平台": "节点选择"} {
+		if group := groups[name]; len(group) == 0 || group[0] != want {
+			t.Errorf("%s group: %v, want first %q", name, group, want)
+		}
 	}
 	if ads := groups["广告拦截"]; len(ads) == 0 || ads[0] != "REJECT" {
 		t.Fatalf("ads group: %v", ads)
@@ -82,8 +96,19 @@ func TestSubscriptionRulesClash(t *testing.T) {
 	if last := cfg.Rules[len(cfg.Rules)-1]; last != "MATCH,漏网之鱼" {
 		t.Fatalf("last rule %q", last)
 	}
-	if cfg.DNS["enhanced-mode"] != "fake-ip" || cfg.DNS["respect-rules"] != true {
+	if !cfg.IPv6 || !cfg.DNS.IPv6 || cfg.DNS.EnhancedMode != "fake-ip" || cfg.DNS.FakeIPRange6 != "fdfe:dcba:9876::1/64" || !cfg.DNS.RespectRules {
 		t.Fatalf("dns: %v", cfg.DNS)
+	}
+	if got, want := strings.Join(cfg.DNS.DefaultNameserver, ","), "https://223.5.5.5/dns-query,https://1.12.12.12/dns-query"; got != want {
+		t.Fatalf("default nameservers: %v", cfg.DNS.DefaultNameserver)
+	}
+	if got, want := strings.Join(cfg.DNS.DirectNameserver, ","), strings.Join(domesticDoH, ","); got != want {
+		t.Fatalf("direct nameservers: %v", cfg.DNS.DirectNameserver)
+	}
+	for _, want := range []string{"+.stun.*", "+.pool.ntp.org", "time.*.com", "+.push.apple.com", "+.srv.nintendo.net", "+.xboxlive.com", "+.playstation.net"} {
+		if !containsString(cfg.DNS.FakeIPFilter, want) {
+			t.Errorf("fake-ip-filter missing %q: %v", want, cfg.DNS.FakeIPFilter)
+		}
 	}
 	if p := cfg.Providers["site-geolocation-not-cn"]; !strings.HasSuffix(p.URL, "/geosite/geolocation-!cn.mrs") {
 		t.Fatalf("geolocation provider: %+v", p)
@@ -133,7 +158,7 @@ func TestSubscriptionRulesOffAndStash(t *testing.T) {
 }
 
 func TestSubscriptionRulesSingbox(t *testing.T) {
-	eps := namedEndpoints("香港 01", "美国 01")
+	eps := namedEndpoints("香港 01", "美国 01", "德国 01")
 	body, _, err := Subscription(FormatSingbox, eps, SubOptions{Rules: true, RuleGroups: allRuleGroupKeys()})
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +204,8 @@ func TestSubscriptionRulesSingbox(t *testing.T) {
 	if _, ok := tags["广告拦截"]; ok {
 		t.Fatal("sing-box has no reject outbound for an ads group")
 	}
-	if tags["AI 服务"][0] != "🇺🇸 美国" || tags["苹果服务"][0] != "direct" {
+	if tags["AI 服务"][0] != "🇺🇸 美国" || tags["Netflix"][0] != "🇺🇸 美国" || tags["国外媒体"][0] != "🇺🇸 美国" ||
+		tags["Google"][0] != deGroup || tags["游戏平台"][0] != "节点选择" || tags["苹果服务"][0] != "direct" {
 		t.Fatalf("groups: %v", tags)
 	}
 	for tag, members := range tags {
@@ -227,9 +253,63 @@ func TestSubscriptionRulesSingbox(t *testing.T) {
 			}
 		}
 	}
+	if len(cfg.DNS.Rules) != 2 || strings.Join(cfg.DNS.Rules[1].RuleSet, ",") != "site-onedrive,site-microsoft,site-apple" || cfg.DNS.Rules[1].Server != "dns-local" {
+		t.Fatalf("Microsoft/Apple DNS rule: %+v", cfg.DNS.Rules)
+	}
 	if !servers[cfg.DNS.Final] || !servers[cfg.Route.Resolver] {
 		t.Fatalf("dns: %+v", cfg.DNS)
 	}
+
+	appleOnly, _, err := Subscription(FormatSingbox, eps, SubOptions{Rules: true, RuleGroups: []string{"apple"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var appleCfg struct {
+		DNS struct {
+			Rules []struct {
+				RuleSet []string `json:"rule_set"`
+				Server  string   `json:"server"`
+			} `json:"rules"`
+		} `json:"dns"`
+	}
+	if err := json.Unmarshal([]byte(appleOnly), &appleCfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(appleCfg.DNS.Rules) != 2 || strings.Join(appleCfg.DNS.Rules[1].RuleSet, ",") != "site-apple" || appleCfg.DNS.Rules[1].Server != "dns-local" {
+		t.Fatalf("Apple-only DNS rule: %+v", appleCfg.DNS.Rules)
+	}
+}
+
+func TestRulePolicyGroupRegionPreferences(t *testing.T) {
+	opts := SubOptions{RuleGroups: []string{"ai", "netflix", "media", "google", "games"}}
+	groups := rulePolicyGroups(opts, []string{"🇭🇰 香港", usGroup, deGroup})
+	wantFirst := map[string]string{
+		"AI 服务":   usGroup,
+		"Netflix": usGroup,
+		"国外媒体":    usGroup,
+		"Google":  deGroup,
+		"游戏平台":    "节点选择",
+	}
+	for _, group := range groups {
+		if want := wantFirst[group.name]; want != "" && group.members[0] != want {
+			t.Errorf("%s first member = %q, want %q", group.name, group.members[0], want)
+		}
+	}
+	fallback := rulePolicyGroups(opts, []string{"🇭🇰 香港"})
+	for _, group := range fallback {
+		if group.name == "AI 服务" || group.name == "Netflix" || group.name == "国外媒体" || group.name == "Google" {
+			if group.members[0] != "节点选择" {
+				t.Errorf("%s without its preferred region starts with %q", group.name, group.members[0])
+			}
+		}
+	}
+
+	for _, step := range ruleSteps(SubOptions{RuleGroups: []string{"games"}}) {
+		if step.target == "DIRECT" && strings.Join(step.set.sites, ",") == "steam@cn,category-games@cn" {
+			return
+		}
+	}
+	t.Fatal("Steam China rule sets must remain direct")
 }
 
 func TestSubscriptionRulesSurge(t *testing.T) {
@@ -268,6 +348,31 @@ func TestSubscriptionRulesSurge(t *testing.T) {
 	}
 	if !strings.Contains(body, "AI 服务 = select, 🇺🇸 美国, 节点选择") || !strings.Contains(body, "FINAL,漏网之鱼,dns-failed") {
 		t.Fatalf("surge:\n%s", body)
+	}
+}
+
+func TestSubscriptionURLTestTolerance(t *testing.T) {
+	eps := namedEndpoints("香港 01", "美国 01", "德国 01")
+	opts := SubOptions{Rules: true}
+	checks := map[string]string{
+		FormatClash:        "tolerance: 50",
+		FormatStash:        "tolerance: 50",
+		FormatSingbox:      `"tolerance": 50`,
+		FormatSurge:        "interval=300, tolerance=50",
+		FormatLoon:         "interval = 600,tolerance = 50",
+		FormatQX:           "tolerance=50",
+		FormatShadowrocket: "tolerance: 50",
+	}
+	for format, want := range checks {
+		t.Run(format, func(t *testing.T) {
+			body, _, err := Subscription(format, eps, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s output has no tolerance 50:\n%s", format, body)
+			}
+		})
 	}
 }
 

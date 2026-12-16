@@ -90,6 +90,55 @@ func TestTemplateBuilderAllFormats(t *testing.T) {
 	}
 }
 
+func TestTemplateBuilderURLTestTolerance(t *testing.T) {
+	b := builderFixture()
+	wants := map[string]string{
+		TemplateClash:   "tolerance: 50",
+		TemplateSingbox: `"tolerance": 50`,
+		TemplateSurge:   "interval=300, tolerance=50",
+	}
+	for kind, want := range wants {
+		t.Run(kind, func(t *testing.T) {
+			content, err := BuildSubscriptionTemplate(kind, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(content, want) {
+				t.Fatalf("missing tolerance setting %q:\n%s", want, content)
+			}
+		})
+	}
+}
+
+func TestTemplateBuilderClashDNSDefaults(t *testing.T) {
+	content, err := BuildSubscriptionTemplate(TemplateClash, builderFixture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		IPv6 bool `yaml:"ipv6"`
+		DNS  struct {
+			FakeIPRange6      string   `yaml:"fake-ip-range6"`
+			FakeIPFilter      []string `yaml:"fake-ip-filter"`
+			DefaultNameserver []string `yaml:"default-nameserver"`
+			DirectNameserver  []string `yaml:"direct-nameserver"`
+		} `yaml:"dns"`
+	}
+	if err := yaml.Unmarshal([]byte(content), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.IPv6 || cfg.DNS.FakeIPRange6 != "fdfe:dcba:9876::1/64" ||
+		strings.Join(cfg.DNS.DefaultNameserver, ",") != "https://223.5.5.5/dns-query,https://1.12.12.12/dns-query" ||
+		strings.Join(cfg.DNS.DirectNameserver, ",") != strings.Join(domesticDoH, ",") {
+		t.Fatalf("DNS defaults: %+v", cfg)
+	}
+	for _, want := range []string{"+.stun.*", "+.pool.ntp.org", "time.*.com", "+.push.apple.com", "+.srv.nintendo.net", "+.xboxlive.com", "+.playstation.net"} {
+		if !containsString(cfg.DNS.FakeIPFilter, want) {
+			t.Errorf("fake-ip-filter missing %q: %v", want, cfg.DNS.FakeIPFilter)
+		}
+	}
+}
+
 func TestTemplateBuilderRejectsInvalidRecipes(t *testing.T) {
 	tests := map[string]func(*TemplateBuilder){
 		"version": func(b *TemplateBuilder) { b.Version = 2 },

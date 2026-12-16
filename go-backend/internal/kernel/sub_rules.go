@@ -22,7 +22,8 @@ const (
 // What a rule group selects first.
 const (
 	pickProxy  = "proxy"
-	pickUS     = "us" // the US region group, if any: AI services refuse HK
+	pickUS     = "us"
+	pickDE     = "de"
 	pickDirect = "direct"
 	pickReject = "reject"
 )
@@ -57,13 +58,13 @@ var ruleGroupDefs = []ruleGroupDef{
 		set: ruleSet{sites: []string{"openai", "anthropic", "google-gemini", "category-ai-!cn"}, lists: []string{"OpenAI", "Claude", "Gemini"}}},
 	{key: "youtube", name: "YouTube", pick: pickProxy,
 		set: ruleSet{sites: []string{"youtube"}, lists: []string{"YouTube"}}},
-	{key: "netflix", name: "Netflix", pick: pickProxy,
+	{key: "netflix", name: "Netflix", pick: pickUS,
 		set: ruleSet{sites: []string{"netflix"}, ips: []string{"netflix"}, lists: []string{"Netflix"}}},
-	{key: "media", name: "国外媒体", pick: pickProxy,
+	{key: "media", name: "国外媒体", pick: pickUS,
 		set: ruleSet{sites: []string{"disney", "spotify", "tiktok"}, lists: []string{"Disney", "Spotify", "TikTok"}}},
 	{key: "telegram", name: "Telegram", pick: pickProxy,
 		set: ruleSet{sites: []string{"telegram"}, ips: []string{"telegram"}, lists: []string{"Telegram"}}},
-	{key: "google", name: "Google", pick: pickProxy,
+	{key: "google", name: "Google", pick: pickDE,
 		set: ruleSet{sites: []string{"google"}, ips: []string{"google"}, lists: []string{"Google"}}},
 	// GitHub belongs to Microsoft but is slow or blocked when direct.
 	{key: "microsoft", name: "微软服务", pick: pickDirect,
@@ -71,7 +72,7 @@ var ruleGroupDefs = []ruleGroupDef{
 		before: ruleSet{sites: []string{"github"}, lists: []string{"GitHub"}}, beforeTarget: "节点选择"},
 	{key: "apple", name: "苹果服务", pick: pickDirect,
 		set: ruleSet{sites: []string{"apple"}, lists: []string{"Apple"}}},
-	{key: "games", name: "游戏平台", pick: pickDirect,
+	{key: "games", name: "游戏平台", pick: pickProxy,
 		set:    ruleSet{sites: []string{"steam", "category-games"}, lists: []string{"Steam", "Game"}},
 		before: ruleSet{sites: []string{"steam@cn", "category-games@cn"}, lists: []string{"SteamCN"}}, beforeTarget: "DIRECT"},
 }
@@ -159,7 +160,9 @@ func rulePolicyGroups(opts SubOptions, regions []string) []policyGroup {
 		case pickDirect:
 			members = append([]string{"DIRECT"}, proxies...)
 		case pickUS:
-			members = append(usFirst(proxies), "DIRECT")
+			members = append(regionFirst(proxies, usGroup), "DIRECT")
+		case pickDE:
+			members = append(regionFirst(proxies, deGroup), "DIRECT")
 		default:
 			members = append(append([]string{}, proxies...), "DIRECT")
 		}
@@ -172,17 +175,18 @@ func rulePolicyGroups(opts SubOptions, regions []string) []policyGroup {
 
 // usGroup is the US region group's name (see regions).
 const usGroup = "🇺🇸 美国"
+const deGroup = "🇩🇪 德国"
 
-// usFirst moves the US region group to the front.
-func usFirst(names []string) []string {
+// regionFirst moves the named region group to the front if it exists.
+func regionFirst(names []string, group string) []string {
 	out := []string{}
 	for _, n := range names {
-		if n == usGroup {
+		if n == group {
 			out = append(out, n)
 		}
 	}
 	for _, n := range names {
-		if n != usGroup {
+		if n != group {
 			out = append(out, n)
 		}
 	}
@@ -279,13 +283,17 @@ func clashRuleSettings() yamlNode {
 			{"ipv6", true},
 			{"enhanced-mode", "fake-ip"},
 			{"fake-ip-range", "198.18.0.1/16"},
+			{"fake-ip-range6", "fdfe:dcba:9876::1/64"},
 			{"fake-ip-filter", []string{"rule-set:" + private + "," + cn, "+.lan", "+.local",
-				"+.msftconnecttest.com", "+.msftncsi.com"}},
+				"+.msftconnecttest.com", "+.msftncsi.com", "+.stun.*", "+.pool.ntp.org",
+				"time.*.com", "+.push.apple.com", "+.srv.nintendo.net", "+.xboxlive.com",
+				"+.playstation.net"}},
 			// DNS queries follow the rules, so the foreign DoH servers are
 			// reached through the proxies.
 			{"respect-rules", true},
-			{"default-nameserver", []string{"223.5.5.5", "119.29.29.29"}},
+			{"default-nameserver", []string{"https://223.5.5.5/dns-query", "https://1.12.12.12/dns-query"}},
 			{"proxy-server-nameserver", domesticDoH},
+			{"direct-nameserver", domesticDoH},
 			{"nameserver", foreignDoH},
 			{"nameserver-policy", yamlNode{{"rule-set:" + private + "," + cn, domesticDoH}}},
 		}},
@@ -337,14 +345,24 @@ func singboxRules(opts SubOptions) ([]interface{}, []interface{}, map[string]int
 		}
 		rules = append(rules, rule)
 	}
+	var dnsLocalRuleSets []string
+	for _, tag := range []string{ruleSetTag("site", "onedrive"), ruleSetTag("site", "microsoft"), ruleSetTag("site", "apple")} {
+		if seen[tag] {
+			dnsLocalRuleSets = append(dnsLocalRuleSets, tag)
+		}
+	}
+	dnsRules := []interface{}{map[string]interface{}{
+		"rule_set": []string{ruleSetTag("site", "private"), ruleSetTag("site", "cn")}, "server": "dns-local",
+	}}
+	if len(dnsLocalRuleSets) > 0 {
+		dnsRules = append(dnsRules, map[string]interface{}{"rule_set": dnsLocalRuleSets, "server": "dns-local"})
+	}
 	dns := map[string]interface{}{
 		"servers": []interface{}{
 			map[string]interface{}{"type": "https", "tag": "dns-remote", "server": "1.1.1.1", "detour": "节点选择"},
 			map[string]interface{}{"type": "https", "tag": "dns-local", "server": "223.5.5.5"},
 		},
-		"rules": []interface{}{
-			map[string]interface{}{"rule_set": []string{ruleSetTag("site", "private"), ruleSetTag("site", "cn")}, "server": "dns-local"},
-		},
+		"rules": dnsRules,
 		"final": "dns-remote",
 	}
 	return rules, sets, dns
